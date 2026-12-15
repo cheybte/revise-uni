@@ -1,0 +1,20 @@
+# Dépendances (réinstallées avec npm install)
+node_modules/
+
+# Fichiers générés
+dist/
+build/
+out/
+.next/
+coverage/
+*.tsbuildinfo
+
+# Secrets et configuration locale (ne jamais publier)
+.env
+.env.*
+!.env.example
+
+# Divers
+*.log
+.DS_Store
+.vercel

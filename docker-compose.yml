@@ -1,0 +1,66 @@
+# Services utilisés par RéviseUni pendant le développement
+name: revise-uni
+
+services:
+  # Base de données : facultés, matières, documents, comptes
+  postgres:
+    image: postgres:17-alpine
+    container_name: reviseuni-postgres
+    environment:
+      POSTGRES_USER: reviseuni
+      POSTGRES_PASSWORD: reviseuni_dev
+      POSTGRES_DB: reviseuni
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reviseuni -d reviseuni"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Mémoire rapide : codes OTP, cache
+  redis:
+    image: redis:8-alpine
+    container_name: reviseuni-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Stockage des PDF, compatible S3 (remplace Cloudflare R2 sur ton PC)
+  stockage:
+    image: rustfs/rustfs:1.0.7
+    container_name: reviseuni-stockage
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: reviseuni
+      RUSTFS_SECRET_KEY: reviseuni_dev
+    ports:
+      - "9000:9000" # API S3 (utilisée par notre code)
+      - "9001:9001" # Console web (pour regarder les fichiers)
+    volumes:
+      - stockagedata:/data
+
+  # Faux serveur d'emails : attrape les emails (codes OTP) pour les lire
+  mailpit:
+    image: axllent/mailpit:v1.35
+    container_name: reviseuni-mailpit
+    ports:
+      - "1025:1025" # SMTP (utilisé par notre code pour envoyer)
+      - "8025:8025" # Boîte mail web (pour lire les emails)
+
+volumes:
+  pgdata:
+  redisdata:
+  stockagedata:

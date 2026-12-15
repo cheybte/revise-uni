@@ -1,0 +1,12 @@
+# Fins de ligne harmonisées (LF) pour tout le projet
+* text=auto eol=lf
+
+# Fichiers Windows : garder CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Fichiers binaires : ne jamais modifier
+*.pdf binary
+*.png binary
+*.jpg binary
+*.ico binary
