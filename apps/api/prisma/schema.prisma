@@ -1,0 +1,154 @@
+// =====================================================================
+//  Schéma de la base de données RéviseUni
+//  Dans le code : noms en camelCase (faculteId)
+//  Dans PostgreSQL : noms en snake_case (faculte_id) grâce à @map
+// =====================================================================
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Listes de valeurs possibles ----------
+
+enum Niveau {
+  LICENCE
+  MASTER
+}
+
+enum TypeDocument {
+  COURS
+  DEVOIR
+  EXAMEN
+  RATTRAPAGE
+  CORRECTION
+}
+
+enum Role {
+  ETUDIANT
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum Langue {
+  fr
+  ar
+}
+
+// ---------- L'arborescence : Faculté → Spécialité → Matière ----------
+
+model Faculte {
+  id          Int          @id @default(autoincrement())
+  nom         String       @db.VarChar(150)
+  slug        String       @unique @db.VarChar(160) // ex : "economie" (utilisé dans l'URL)
+  ordre       Int          @default(0) @db.SmallInt // ordre d'affichage
+  creeLe      DateTime     @default(now()) @map("cree_le") @db.Timestamptz
+  specialites Specialite[]
+
+  @@map("faculte")
+}
+
+model Specialite {
+  id        Int       @id @default(autoincrement())
+  faculteId Int       @map("faculte_id")
+  faculte   Faculte   @relation(fields: [faculteId], references: [id], onDelete: Restrict)
+  niveau    Niveau // LICENCE ou MASTER
+  nom       String    @db.VarChar(150)
+  slug      String    @db.VarChar(160)
+  matieres  Matiere[]
+
+  @@unique([faculteId, niveau, slug])
+  @@index([faculteId, niveau])
+  @@map("specialite")
+}
+
+model Matiere {
+  id           Int        @id @default(autoincrement())
+  specialiteId Int        @map("specialite_id")
+  specialite   Specialite @relation(fields: [specialiteId], references: [id], onDelete: Restrict)
+  semestre     Int        @db.SmallInt // 1 à 6 (Licence) ou 1 à 4 (Master)
+  code         String?    @db.VarChar(20) // facultatif, ex : "ECO301"
+  nom          String     @db.VarChar(200)
+  documents    Document[]
+
+  @@index([specialiteId, semestre])
+  @@map("matiere")
+}
+
+// ---------- Les documents PDF ----------
+
+model Document {
+  id                 Int          @id @default(autoincrement())
+  matiereId          Int          @map("matiere_id")
+  matiere            Matiere      @relation(fields: [matiereId], references: [id], onDelete: Restrict)
+  type               TypeDocument
+  titre              String       @db.VarChar(200)
+  anneeUniversitaire String?      @map("annee_universitaire") @db.Char(9) // ex : "2024-2025" (vide pour un cours)
+  cleStockage        String       @unique @map("cle_stockage") @db.VarChar(300) // adresse du PDF dans le stockage
+  tailleOctets       Int          @map("taille_octets")
+  estPublie          Boolean      @default(true) @map("est_publie")
+
+  // Une correction pointe vers le sujet qu'elle corrige (au plus une correction par sujet)
+  correctionDeId Int?      @unique @map("correction_de_id")
+  correctionDe   Document? @relation("Correction", fields: [correctionDeId], references: [id], onDelete: SetNull)
+  correction     Document? @relation("Correction")
+
+  creeParId     Int?           @map("cree_par")
+  creePar       Utilisateur?   @relation(fields: [creeParId], references: [id], onDelete: SetNull)
+  creeLe        DateTime       @default(now()) @map("cree_le") @db.Timestamptz
+  modifieLe     DateTime       @updatedAt @map("modifie_le") @db.Timestamptz
+  consultations Consultation[]
+
+  @@index([matiereId, type, anneeUniversitaire(sort: Desc)])
+  @@map("document")
+}
+
+// ---------- Les comptes ----------
+
+model Utilisateur {
+  id                Int              @id @default(autoincrement())
+  email             String           @unique @db.VarChar(255) // toujours enregistré en minuscules
+  motDePasseHache   String           @map("mot_de_passe_hache") @db.VarChar(255) // jamais le mot de passe en clair
+  role              Role             @default(ETUDIANT)
+  estActif          Boolean          @default(true) @map("est_actif")
+  langue            Langue           @default(fr)
+  creeLe            DateTime         @default(now()) @map("cree_le") @db.Timestamptz
+  derniereConnexion DateTime?        @map("derniere_connexion") @db.Timestamptz
+  documentsCrees    Document[]
+  sessions          SessionRefresh[]
+  consultations     Consultation[]
+
+  @@map("utilisateur")
+}
+
+// Sessions de connexion (jeton de rafraîchissement, 30 jours)
+model SessionRefresh {
+  id            String      @id @default(uuid()) @db.Uuid
+  utilisateurId Int         @map("utilisateur_id")
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  jetonHache    String      @unique @map("jeton_hache") @db.Char(64)
+  expireLe      DateTime    @map("expire_le") @db.Timestamptz
+  revoque       Boolean     @default(false)
+  creeLe        DateTime    @default(now()) @map("cree_le") @db.Timestamptz
+
+  @@map("session_refresh")
+}
+
+// Historique des consultations (pour les statistiques)
+model Consultation {
+  id            BigInt      @id @default(autoincrement())
+  utilisateurId Int         @map("utilisateur_id")
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  documentId    Int         @map("document_id")
+  document      Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  date          DateTime    @default(now()) @db.Timestamptz
+
+  @@index([documentId, date])
+  @@map("consultation")
+}
